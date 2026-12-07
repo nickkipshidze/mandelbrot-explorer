@@ -25,7 +25,7 @@ namespace Mandelbrot {
             rar.x + x/size.x * (rar.y-rar.x),
             iar.y - y/size.y * (iar.y-iar.x)
         };
-    } 
+    }
 }
 
 class FractalRenderer {
@@ -33,15 +33,10 @@ class FractalRenderer {
         SDL_Renderer *&renderer;
         PixelRenderer pixel_renderer;
         SDL_Texture *fractal_texture = nullptr;
-
-        SDL_FPoint real_axes_range = {-2.5, 1};
-        SDL_FPoint imaginary_axes_range = {-1.1, 1.1};
     
     public:
-        float scale = 1.0f;
-        int max_iterations = 32;
-        SDL_FPoint range_offset = {0, 0};
-        SDL_Point resolution = {0, 0};
+        SDL_FPoint real_axes_range = {-2.5, 1};
+        SDL_FPoint imaginary_axes_range = {-1.1, 1.1};
 
         FractalRenderer(SDL_Renderer *&renderer) : renderer(renderer), pixel_renderer(renderer) {}
 
@@ -52,44 +47,7 @@ class FractalRenderer {
             }
         }
 
-        void set_scale(float scale) {
-            if (scale == this->scale) return;
-            this->scale = scale;
-            this->draw();
-        }
-
-        void set_max_iterations(int max_iterations) {
-            if (max_iterations == this->max_iterations) return;
-            this->max_iterations = max_iterations;
-            this->draw();
-        }
-
-        void set_range_offset(SDL_FPoint range_offset) {
-            if (range_offset.x == this->range_offset.x && range_offset.y == this->range_offset.y) return;
-            this->range_offset = range_offset;
-            this->draw();
-        }
-
-        void set_resolution(SDL_Point resolution) {
-            if (resolution.x == this->resolution.x && resolution.y == this->resolution.y) return;
-            this->resolution = resolution;
-            this->draw();
-        }
-
-        SDL_FPoint xytoab(float x, float y) {
-            SDL_FPoint rar = {
-                this->real_axes_range.x*this->scale+this->range_offset.x,
-                this->real_axes_range.y*this->scale+this->range_offset.x
-            };
-            SDL_FPoint iar = {
-                this->imaginary_axes_range.x*this->scale+this->range_offset.y,
-                this->imaginary_axes_range.y*this->scale+this->range_offset.y
-            };
-
-            return Mandelbrot::xytoab(x, y, rar, iar, this->resolution);
-        }
-
-        void draw() {
+        void create(SDL_Point resolution, SDL_FPoint range_offset, float scale, int max_iterations) {
             if (this->fractal_texture) {
                 SDL_DestroyTexture(this->fractal_texture);
                 this->fractal_texture = nullptr; 
@@ -103,21 +61,30 @@ class FractalRenderer {
                 resolution.y
             );
 
+            SDL_FPoint rar = {
+                this->real_axes_range.x*scale+range_offset.x,
+                this->real_axes_range.y*scale+range_offset.x
+            };
+            SDL_FPoint iar = {
+                this->imaginary_axes_range.x*scale+range_offset.y,
+                this->imaginary_axes_range.y*scale+range_offset.y
+            };
+
             SDL_SetRenderTarget(this->renderer, this->fractal_texture);
             SDL_SetRenderDrawColor(this->renderer, 0, 0, 0, 255);
             SDL_RenderClear(this->renderer);
 
             for (int y{0}; y < resolution.y; ++y) {
                 for (int x{0}; x < resolution.x; ++x) {
-                    SDL_FPoint z = {0, 0}, c = this->xytoab(x, y);
+                    SDL_FPoint z = {0, 0}, c = Mandelbrot::xytoab(x, y, rar, iar, resolution);
                     int iteration;
-                    for (iteration = 0; iteration < this->max_iterations; ++iteration) {
+                    for (iteration = 0; iteration < max_iterations; ++iteration) {
                         z = Mandelbrot::z_next(z, c);
                         if (z.x*z.x + z.y*z.y > 4)
                             break;
                     }
                     if (z.x*z.x + z.y*z.y > 4) {
-                        Uint8 color_value = (Uint8)((float)iteration/this->max_iterations*255.0f);
+                        Uint8 color_value = (Uint8)((float)iteration/max_iterations*255.0f);
                         this->pixel_renderer.render({x, y}, {color_value, color_value, color_value, 255});
                     }
                 }
@@ -133,13 +100,18 @@ class FractalRenderer {
 };
 
 struct Viewport {
-    SDL_FPoint current = {0, 0};
+    SDL_FPoint offset = {0, 0};
     SDL_FPoint target = {0, 0};
-    float scale = 1.0f;
     float pan_speed = 0.005f;
+    float scale = 1.0f;
+    bool quick_render = false;
+    bool update = true;
 };
 
 // Started dev 12:10 AM
+// Paused dev 3:10 AM
+// Continued dev 03:46 PM
+// Paused dev 4:46 PM
 int main(int, char *[]) {
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         SDL_Log("Failed to initialize SDL: %s", SDL_GetError());
@@ -167,8 +139,6 @@ int main(int, char *[]) {
     SDL_SetRenderVSync(renderer, 1);
 
     FractalRenderer fractal_renderer(renderer);
-    fractal_renderer.set_resolution({conf::logical_size.x, conf::logical_size.y});
-    fractal_renderer.draw();
     Viewport viewport;
 
     bool running = true;
@@ -185,51 +155,58 @@ int main(int, char *[]) {
                     break;
                 case SDL_EVENT_MOUSE_MOTION:
                     if (event.motion.state & SDL_BUTTON_LMASK) {
-                        viewport.target.x += event.motion.xrel * viewport.pan_speed;
-                        viewport.target.y += event.motion.yrel * viewport.pan_speed;
+                        viewport.offset.x -= event.motion.xrel * viewport.pan_speed * viewport.scale;
+                        viewport.offset.y += event.motion.yrel * viewport.pan_speed * viewport.scale;
+                        viewport.update = true;
+                        viewport.quick_render = true;
                     }
                     break;
                 case SDL_EVENT_MOUSE_WHEEL:
-                    fractal_renderer.set_resolution({conf::logical_size.x/10, conf::logical_size.y/10});
-
                     SDL_FPoint mouse;
                     SDL_GetMouseState(&mouse.x, &mouse.y);
                     SDL_RenderCoordinatesFromWindow(renderer, mouse.x, mouse.y, &mouse.x, &mouse.y);
 
-                    SDL_FPoint before = fractal_renderer.xytoab(mouse.x, mouse.y);
-                    float new_scale = viewport.scale * SDL_pow(1.1f, event.wheel.y);
+                    SDL_FPoint before = Mandelbrot::xytoab(
+                        mouse.x, mouse.y, {
+                            fractal_renderer.real_axes_range.x*viewport.scale+viewport.offset.x,
+                            fractal_renderer.real_axes_range.y*viewport.scale+viewport.offset.x
+                        }, {
+                            fractal_renderer.imaginary_axes_range.x*viewport.scale+viewport.offset.y,
+                            fractal_renderer.imaginary_axes_range.y*viewport.scale+viewport.offset.y
+                        }
+                    );
 
-                    fractal_renderer.scale = new_scale;
-                    SDL_FPoint after = fractal_renderer.xytoab(mouse.x, mouse.y);
+                    viewport.scale = viewport.scale * SDL_pow(1.1f, event.wheel.y*2.0f);
 
-                    SDL_FPoint new_offset = {
-                        fractal_renderer.range_offset.x + before.x - after.x,
-                        fractal_renderer.range_offset.y + before.y - after.y
+                    SDL_FPoint after = Mandelbrot::xytoab(
+                        mouse.x, mouse.y, {
+                            fractal_renderer.real_axes_range.x*viewport.scale+viewport.offset.x,
+                            fractal_renderer.real_axes_range.y*viewport.scale+viewport.offset.x
+                        }, {
+                            fractal_renderer.imaginary_axes_range.x*viewport.scale+viewport.offset.y,
+                            fractal_renderer.imaginary_axes_range.y*viewport.scale+viewport.offset.y
+                        }
+                    );
+
+                    viewport.offset = {
+                        viewport.offset.x + before.x - after.x,
+                        viewport.offset.y + before.y - after.y
                     };
                     
-                    viewport.scale = new_scale;
-                    viewport.current = {new_offset.x, new_offset.y};
-                    viewport.target = viewport.current;
-                    fractal_renderer.set_range_offset({-viewport.current.x, viewport.current.y});
-                    // fractal_renderer.set_range_offset(new_offset);
-
+                    viewport.update = true;
+                    viewport.quick_render = true;
+                    
                     break;
             }
         }
 
-        SDL_FPoint delta_viewport = {
-            viewport.target.x - viewport.current.x,
-            viewport.target.y - viewport.current.y
-        };
-        viewport.current.x += delta_viewport.x;
-        viewport.current.y += delta_viewport.y;
-
-        SDL_MouseButtonFlags mouse_button_flags = SDL_GetMouseState(nullptr, nullptr);
-        if (mouse_button_flags & SDL_BUTTON_LEFT || delta_viewport.x*delta_viewport.x > 0.000001 || delta_viewport.y*delta_viewport.y > 0.000001) {
-            fractal_renderer.set_resolution({conf::logical_size.x/10, conf::logical_size.y/10});
-            fractal_renderer.set_range_offset({-viewport.current.x, viewport.current.y});
-        } else {
-            fractal_renderer.set_resolution({conf::logical_size.x, conf::logical_size.y});
+        if (viewport.update && viewport.quick_render) {
+            fractal_renderer.create({conf::logical_size.x/10, conf::logical_size.y/10}, viewport.offset, viewport.scale, 64);
+            viewport.quick_render = false;
+        } else if (viewport.update && !viewport.quick_render) {
+            viewport.update = false;
+            SDL_Log("* Rendering in high resolution...");
+            fractal_renderer.create(conf::logical_size, viewport.offset, viewport.scale, 64);
         }
         
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
