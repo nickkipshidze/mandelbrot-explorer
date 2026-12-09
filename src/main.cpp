@@ -101,7 +101,6 @@ class FractalRenderer {
 
 struct Viewport {
     SDL_FPoint offset = {0, 0};
-    SDL_FPoint target = {0, 0};
     float pan_speed = 0.005f;
     float scale = 1.0f;
     bool quick_render = false;
@@ -200,13 +199,15 @@ int main(int, char *[]) {
             }
         }
 
+        int max_iterations = 64 + (int)(32.0f * SDL_log10(1.0f / viewport.scale));
+
         if (viewport.update && viewport.quick_render) {
-            fractal_renderer.create({conf::logical_size.x/10, conf::logical_size.y/10}, viewport.offset, viewport.scale, 64);
+            fractal_renderer.create({conf::logical_size.x/10, conf::logical_size.y/10}, viewport.offset, viewport.scale, max_iterations);
             viewport.quick_render = false;
         } else if (viewport.update && !viewport.quick_render) {
             viewport.update = false;
             SDL_Log("* Rendering in high resolution...");
-            fractal_renderer.create(conf::logical_size, viewport.offset, viewport.scale, 64);
+            fractal_renderer.create(conf::logical_size, viewport.offset, viewport.scale, max_iterations);
         }
         
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
